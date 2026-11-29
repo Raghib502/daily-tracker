@@ -28,7 +28,7 @@ const STATUS={NS:'Not Started',IP:'In Progress',C:'Completed',S:'Skipped'};
 const PRIO={H:'High',M:'Medium',L:'Low'};
 const DEF_CATS=[['office','Office Work','#2a78d6',1],['qa','Software Quality Assurance (QA)','#1baf7a',1],['learn','Learning & Skill Development','#c98500',1],['english','English Speaking Practice','#d6336c',1],['ielts','IELTS Preparation','#6a55c8',1],['code','Programming & Automation','#0b8a8f',1],['research','Research & Study','#8c6d46',1],['fitness','Exercise & Fitness','#eb6834',1],['personal','Personal Development','#4f8a10',1],['family','Family & Personal Time','#c45ab3',0],['other','Other','#7d8b93',0]];
 const DEF_HABITS=['Wake up on time','Read for 30 minutes','Practice English for 30 minutes','Learn programming for 1 hour','Exercise','Complete daily office tasks','Review daily progress'];
-function defaultMeta(){return{settings:{goalPct:80,goalHours:6,weekStart:0,theme:'system',autoActual:true},
+function defaultMeta(){return{profile:{name:'',title:'',goal:''},settings:{goalPct:80,goalHours:6,weekStart:0,theme:'system',autoActual:true},
  categories:DEF_CATS.map(c=>({id:c[0],name:c[1],color:c[2],productive:!!c[3]})),
  habits:DEF_HABITS.map((n,i)=>({id:'h'+i,name:n,days:[0,1,2,3,4,5,6],start:today(),end:null}))}}
 const emptyState=()=>({meta:defaultMeta(),days:{},weeks:{}});
@@ -104,7 +104,7 @@ function docBody(k){
 }
 function applyDoc(b){
  if(!b||!b.k)return;
- if(b.k==='meta'){const d=defaultMeta();S.meta=Object.assign(d,clone(b.meta));S.meta.settings=Object.assign(defaultMeta().settings,S.meta.settings)}
+ if(b.k==='meta'){const d=defaultMeta();S.meta=Object.assign(d,clone(b.meta));S.meta.settings=Object.assign(defaultMeta().settings,S.meta.settings);S.meta.profile=Object.assign(defaultMeta().profile,S.meta.profile)}
  else if(b.k.startsWith('d-'))S.days[b.k.slice(2)]=Object.assign({activities:[],habits:{},review:null},clone(b.data));
  else if(b.k.startsWith('w-'))S.weeks[b.k.slice(2)]=clone(b.data);
 }
@@ -225,7 +225,7 @@ function carry(a,to){
  a.carriedTo=n.id;putAct(n);save('d-'+a.date);return n;
 }
 /* ---------- UI state ---------- */
-const PAGES=[['today','Today'],['schedule','Schedule'],['activities','Activities'],['habits','Habits'],['week','Weekly plan'],['review','Daily review'],['reports','Reports'],['options','Settings']];
+const PAGES=[['today','Today'],['schedule','Schedule'],['activities','Activities'],['habits','Habits'],['week','Weekly plan'],['review','Daily review'],['reports','Reports'],['profile','Profile'],['options','Settings']];
 const UI={page:'today',sel:today(),lastToday:today(),view:'list',month:monthStart(today()),q:'',range:'day',fcat:'',fprio:'',fstat:'',sort:'time',period:'week',hidx:null};
 const $=s=>document.querySelector(s);
 const opt=(v,l,cur)=>'<option value="'+esc(v)+'"'+(String(v)===String(cur)?' selected':'')+'>'+esc(l)+'</option>';
@@ -267,10 +267,11 @@ function ribbon(d){
 const V={};
 V.today=()=>{
  const d=today(),l=acts(d).slice().sort(byTime),g=goalState(d),s=g.s,o=overlaps(d),set=S.meta.settings;
- const old=allActs().filter(a=>a.date<d&&unfinished(a));
+ const old=allActs().filter(a=>a.date<d&&unfinished(a)),aim=S.meta.profile.goal;
  const hab=S.meta.habits.filter(h=>habitDue(h,d)),hdone=hab.filter(h=>habitDone(h,d)).length;
- return header(fmtD(d,{weekday:'long'})+', '+fmtD(d,{day:'numeric',month:'long',year:'numeric'}),'Your plan and progress for today',btn('add','+ New activity','primary',d))+
+ return header(fmtD(d,{weekday:'long'})+', '+fmtD(d,{day:'numeric',month:'long',year:'numeric'}),(profileName()?'Hello, '+esc(profileName().split(' ')[0])+'. ':'')+'Your plan and progress for today',btn('add','+ New activity','primary',d))+
  (old.length?'<div class="banner"><span><b>'+old.length+'</b> unfinished from earlier days.</span><span class="row">'+btn('showold','Review them','sm')+btn('carryold','Move all to today','sm primary')+'</span></div>':'')+
+ (aim&&!Store.demo?'<p class="muted" style="overflow-wrap:anywhere;margin-top:-8px"><b>My main goal:</b> '+esc(aim)+'</p>':'')+
  '<div class="stack"><div class="kpis">'+
  kpi('Planned activities',s.total,dur(s.planned)+' planned')+kpi('Completed',s.C,'','good')+kpi('Pending',s.pending,(s.S?s.S+' skipped':'')+(s.carried?' '+s.carried+' carried':''))+kpi('In progress',s.IP,'')+
  kpi('Productivity',s.pct+'%',dur(s.donePlanned)+' of '+dur(s.planned)+' done')+kpi('Productive hours','<span id="kprod">'+dur(s.prodActual)+'</span>','Target '+set.goalHours+'h')+
@@ -510,6 +511,45 @@ async function saveFile(filename,data){
  a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),2000);
 }
 const allDates=()=>{const k=Object.keys(S.days).concat(today()).sort();return rangeDays(k[0],k[k.length-1])};
+/* ---------- profile & account ---------- */
+const account=()=>window.HOSTED&&window.TrackerCloud?window.TrackerCloud.user():null;
+const profileName=()=>(!Store.demo&&(S.meta.profile.name||(account()&&account().name)))||'';
+function avatar(size){
+ const u=account(),n=profileName()||(u&&u.email)||'Me';
+ const initials=n.trim().split(/\s+/).slice(0,2).map(w=>Array.from(w)[0]||'').join('').toUpperCase();
+ const photo=u&&!Store.demo&&/^https:\/\//.test(u.photo)?'<img src="'+esc(u.photo)+'" alt="" referrerpolicy="no-referrer">':'';
+ return'<span class="avatar" style="width:'+size+'px;height:'+size+'px;font-size:'+Math.round(size*.36)+'px" aria-hidden="true">'+esc(initials)+photo+'</span>';
+}
+/* a photo that fails to load is removed so the initials show */
+document.addEventListener('error',e=>{if(e.target.tagName==='IMG'&&e.target.parentElement.classList.contains('avatar'))e.target.remove()},true);
+function accountChip(){
+ const u=account();
+ return'<button type="button" class="chipuser" data-act="nav" data-id="profile" aria-label="Open your profile">'+avatar(34)+'<span class="who"><b>'+esc(profileName()||'Your profile')+'</b><small>'+esc(Store.demo?'Sample data':u?u.email:'')+'</small></span></button>';
+}
+V.profile=()=>{
+ const u=account(),p=S.meta.profile,l=allActs(),s=stats(l);
+ const tracked=Object.keys(S.days).filter(d=>acts(d).length||Object.keys(peek(d).habits).length||peek(d).review);
+ const reviews=tracked.filter(d=>peek(d).review).length;
+ const since=u&&u.created&&!Store.demo?ymd(new Date(u.created)):'';
+ return header('Profile','Your details and progress so far')+'<div class="stack">'+
+ '<div class="card row">'+avatar(64)+'<div class="grow" style="overflow-wrap:anywhere"><h2>'+esc(profileName()||'Add your name')+'</h2>'+(p.title?'<div>'+esc(p.title)+'</div>':'')+(u&&!Store.demo?'<div class="muted">'+esc(u.email)+'</div>':'')+(since?'<div class="muted">Member since '+fmtD(since,{day:'numeric',month:'long',year:'numeric'})+'</div>':'')+'</div>'+(u?btn('signout','Sign out','danger'):'')+'</div>'+
+ '<div class="kpis">'+kpi('Days tracked',tracked.length)+kpi('Tasks completed',s.C,'of '+s.total+' recorded')+kpi('Productive time',dur(s.prodActual),'all history')+kpi('Daily reviews',reviews)+'</div>'+
+ '<div class="cols"><div class="card"><h2>Edit profile</h2><form data-form="profile" class="stack">'+
+ '<label class="f">Display name<input id="pf-name" maxlength="60" value="'+esc(p.name)+'" placeholder="'+esc((u&&!Store.demo&&u.name)||'Your name')+'"></label>'+
+ '<label class="f">Job title or role<input id="pf-title" maxlength="80" value="'+esc(p.title)+'" placeholder="For example: QA Engineer"></label>'+
+ '<label class="f">My main goal<textarea id="pf-goal" rows="3" maxlength="500" placeholder="What are you working toward?">'+esc(p.goal)+'</textarea></label>'+
+ '<div><button class="primary">Save profile</button></div></form></div>'+
+ '<div class="card stack"><h2>Account</h2>'+(u?'<p class="muted">You sign in with Google. Your name and photo start from your Google account. Changing the display name here does not change your Google account.</p><p class="muted">On a shared computer, sign out of this app and also sign out of Google in the browser.</p><div class="row">'+btn('signout','Sign out','danger')+btn('nav','Settings and backup','','options')+'</div>':'<p class="muted">This copy has no sign-in. Account options appear on your hosted site.</p><div>'+btn('nav','Settings and backup','','options')+'</div>')+'</div></div></div>';
+};
+async function leave(){
+ try{await window.TrackerCloud.signOut()}catch(e){toast('Sign out failed. Try again.')}
+}
+async function signOutFlow(){
+ const waiting=()=>Store.dirty.size||Store.busy;
+ if(waiting()&&navigator.onLine){clearTimeout(Store.timer);flush();for(let i=0;i<30&&waiting();i++)await new Promise(r=>setTimeout(r,100))}
+ const ask=()=>confirmBox(waiting()?'Some changes have not reached the database yet. They stay in this browser and sync when you sign in here again with the same account. Sign out anyway?':'Sign out of your account on this device?',waiting()?'Sign out anyway':'Sign out',leave);
+ ask();
+}
 /* ---------- settings ---------- */
 V.options=()=>{
  const g=S.meta.settings;
@@ -536,7 +576,7 @@ function paintSync(){
 }
 function renderNav(){
  const item=p=>'<button class="nav" data-act="nav" data-id="'+p[0]+'"'+(UI.page===p[0]?' aria-current="page"':'')+'>'+p[1]+'</button>';
- $('#side').innerHTML='<div class="brand">Daily Activity Tracker</div>'+PAGES.map(item).join('')+btn('theme',isDark()?'☀ Light mode':'☾ Dark mode','nav')+'<div id="sync"></div>';
+ $('#side').innerHTML='<div class="brand">Daily Activity Tracker</div>'+accountChip()+PAGES.map(item).join('')+btn('theme',isDark()?'☀ Light mode':'☾ Dark mode','nav')+(account()?btn('signout','Sign out','nav danger'):'')+'<div id="sync"></div>';
  const tab=(id,l)=>'<button data-act="nav" data-id="'+id+'"'+(UI.page===id?' aria-current="page"':'')+'>'+l+'</button>';
  $('#tabbar').innerHTML=tab('today','Today')+tab('schedule','Schedule')+btn('add','+ Add','primary',UI.page==='today'?today():UI.sel)+tab('habits','Habits')+btn('more','More');
 }
@@ -547,7 +587,7 @@ function render(){
   (!Store.demo&&Store.mode==='local'?'<div class="banner"><span>Saved in this browser only. Download backups from Settings.</span></div>':'')+
   (Store.error?'<div class="banner"><span class="bad">'+esc(Store.error)+'</span></div>':'')+
   (!Store.demo&&UI.page==='today'&&!allActs().length?'<div class="banner"><span>New here? Add an activity below, or look around with sample data first.</span>'+btn('demo','Preview sample data','sm')+'</div>':'');
- $('#main').innerHTML=banners+V[UI.page]();
+ $('#main').innerHTML='<div class="mobilebar">'+accountChip()+'</div>'+banners+V[UI.page]();
  paintSync();if(keep&&document.getElementById(keep))document.getElementById(keep).focus({preventScroll:true});
 }
 function go(p){UI.page=p;closeModal();try{history.replaceState(null,'','#'+p)}catch(e){}render();window.scrollTo(0,0)}
@@ -631,7 +671,7 @@ function startDemo(){
 /* ---------- events ---------- */
 const A={
  nav:id=>go(id),close:()=>closeModal(),
- more:()=>openModal('<h2>All sections</h2><div class="stack" style="margin-top:12px">'+PAGES.map(p=>btn('nav',p[1],'',p[0])).join('')+btn('theme',isDark()?'☀ Light mode':'☾ Dark mode')+btn('close','Close','ghost')+'</div>'),
+ more:()=>openModal('<h2>All sections</h2><div class="stack" style="margin-top:12px">'+PAGES.map(p=>btn('nav',p[1],'',p[0])).join('')+btn('theme',isDark()?'☀ Light mode':'☾ Dark mode')+(account()?btn('signout','Sign out','danger'):'')+btn('close','Close','ghost')+'</div>'),
  theme:()=>{S.meta.settings.theme=isDark()?'light':'dark';save('meta');applyTheme();closeModal();render()},
  add:id=>editor(null,id||today()),
  edit:id=>{const a=findAct(id);if(a)editor(a)},
@@ -666,7 +706,7 @@ const A={
  allcsv:()=>saveFile('all_activities_'+today()+'.csv',toCSV(activityRows(allActs().sort(byTime)))),
  backup:()=>saveFile('tracker_backup_'+today()+'.json',JSON.stringify({app:'daily-activity-tracker',version:1,docs:localDump()})),
  demo:()=>startDemo(),
- signout:()=>{if(Store.dirty.size||Store.busy)return toast('Wait until all changes are saved, then sign out.');window.TrackerCloud.signOut()},
+ signout:()=>signOutFlow(),
  exitdemo:()=>{S=realState;realState=null;Store.demo=false;UI.sel=today();applyTheme();go('today')}
 };
 document.addEventListener('click',e=>{
@@ -677,6 +717,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeModal()});
 document.addEventListener('submit',e=>{
  e.preventDefault();const f=e.target,k=f.dataset.form;
  if(k==='act')submitAct(f);
+ if(k==='profile'){S.meta.profile={name:$('#pf-name').value.trim(),title:$('#pf-title').value.trim(),goal:$('#pf-goal').value.trim()};save('meta');render();toast('Profile saved')}
  if(k==='quick'){const name=$('#qname').value.trim();if(!name)return;const est=Math.round(num($('#qdur').value,30,1,1440)),start=$('#qstart').value;
   putAct({id:uid(),name,cat:$('#qcat').value,date:f.dataset.date,start,end:start?hhmm(mins(start)+est):'',est,actual:null,src:null,priority:'M',status:'NS',notes:'',timerStart:null,carriedFrom:null,carriedTo:null});
   lsSet(LS+'.lastcat',$('#qcat').value);$('#qname').value='';render();$('#qname').focus()}
@@ -718,7 +759,7 @@ function restore(file){
    const m=docs.find(b=>b.k==='meta');
    if(!ok||(m&&!(m.meta.categories.every(c=>/^[\w-]+$/.test(c.id))&&m.meta.habits.every(h=>/^[\w-]+$/.test(h.id)&&Array.isArray(h.days)))))throw 0;
   }catch(e){return toast('That file is not a valid tracker backup.')}
-  confirmBox('Restore '+docs.length+' records? Days and weeks in the backup replace the same ones here, and the backup’s settings and categories apply. Other records are kept.','Restore',()=>{docs.forEach(applyDoc);save(...docs.map(b=>b.k));applyTheme();render();toast('Backup restored')});
+  confirmBox('Restore '+docs.length+' records? Days and weeks in the backup replace the same ones here, and the backup’s settings and categories apply. Other records are kept.','Restore',()=>{const mine=clone(S.meta.profile);docs.forEach(applyDoc);if(mine.name||mine.title||mine.goal)S.meta.profile=mine;save(...docs.map(b=>b.k));applyTheme();render();toast('Backup restored')});
  };
  rd.readAsText(file);
 }

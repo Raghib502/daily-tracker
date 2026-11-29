@@ -7,7 +7,7 @@ const config = window.FIREBASE_CONFIG || {};
 let auth = null;
 
 const friendly = e => {
-  if (e && e.code === 'permission-denied') return { code: 'invalid_argument', userMessage: 'The database refused this account. Check that the email in your Firestore rules matches it and that you published the rules.' };
+  if (e && e.code === 'permission-denied') return { code: 'invalid_argument', userMessage: 'The database refused this account. If access is invite-only, ask the site owner to add your email. Owner: check that the new rules are published.' };
   if (e && e.code === 'resource-exhausted') return { code: 'quota_exceeded', userMessage: 'The free daily limit has been reached. Try again after it resets.' };
   if (e && e.code === 'not-found') return { code: 'unavailable', userMessage: 'No Firestore database was found. Create one in the Firebase console.' };
   return { code: 'unavailable' };
@@ -31,9 +31,13 @@ function adapter(ref) {
 
 function signInScreen(auth) {
   const main = document.getElementById('main');
-  main.innerHTML = '<div class="card stack" style="max-width:420px;margin:12vh auto"><h1>Daily Activity Tracker</h1><p class="muted">Sign in to open your records on any device.</p><button type="button" class="primary" id="signin">Sign in with Google</button><p class="bad" id="signin-error" role="alert"></p></div>';
+  main.innerHTML = '<div class="card stack" style="max-width:420px;margin:12vh auto"><h1>Daily Activity Tracker</h1><p class="muted">Sign in to open your own records on any device. Each account has separate data.</p><button type="button" class="primary" id="signin">Sign in with Google</button><p class="bad" id="signin-error" role="alert"></p></div>';
   document.getElementById('signin').onclick = async () => {
-    try { await signInWithPopup(auth, new GoogleAuthProvider()); }
+    try {
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' }); // always let people choose their own account
+      await signInWithPopup(auth, provider);
+    }
     catch (e) {
       const why = {
         'auth/unauthorized-domain': 'Add ' + location.hostname + ' under Authentication, Settings, Authorized domains in Firebase.',
@@ -47,6 +51,10 @@ function signInScreen(auth) {
 }
 
 window.TrackerCloud = {
+  user: () => {
+    const u = auth && auth.currentUser;
+    return u ? { email: u.email || '', name: u.displayName || '', photo: u.photoURL || '', created: (u.metadata && u.metadata.creationTime) || '' } : null;
+  },
   email: () => (auth && auth.currentUser && auth.currentUser.email) || '',
   signOut: async () => { await signOut(auth); location.reload(); },
   ready() {
@@ -57,11 +65,18 @@ window.TrackerCloud = {
     auth = getAuth(app);
     const store = getFirestore(app);
     return new Promise(resolve => {
-      let done = false;
+      let signedIn = null;
       onAuthStateChanged(auth, user => {
-        if (done) return;
+        if (signedIn) {
+          // Signed out or switched account (possibly in another tab): reload so no data carries over.
+          if (!user || user.uid !== signedIn) {
+            document.getElementById('app-root').hidden = true;
+            location.reload();
+          }
+          return;
+        }
         if (!user) { signInScreen(auth); return; }
-        done = true;
+        signedIn = user.uid;
         document.getElementById('main').innerHTML = '<p class="empty">Loading your records…</p>';
         const col = adapter(collection(store, 'users', user.uid, 'records'));
         resolve({ db: { collection: () => col }, id: user.uid });
