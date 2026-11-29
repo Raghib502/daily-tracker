@@ -561,9 +561,27 @@ V.options=()=>{
  '<label class="f">Appearance<select data-chg="setting" data-id="theme">'+opt('system','Match device',g.theme)+opt('light','Light',g.theme)+opt('dark','Dark',g.theme)+'</select></label></div>'+
  '<label class="row"><input type="checkbox" data-chg="setting" data-id="autoActual"'+(g.autoActual?' checked':'')+'><span class="grow">When I complete a task with no logged time, use the planned time as actual (marked ≈)</span></label></div>'+
  '<div class="card stack"><h2>Your data</h2><p class="muted">'+(window.HOSTED?'Records are saved to your Firebase database. Signed in as '+esc(window.TrackerCloud.email())+'.':Store.mode==='cloud'?'Records are saved to this page’s database in your private user space.':'Records are saved in this browser only. Clearing site data erases them, so download a backup regularly.')+' '+allActs().length+' activities stored.</p><div class="row">'+btn('allxlsx','Export all history (Excel)')+btn('allcsv','All activities (CSV)')+btn('backup','Download backup (JSON)','primary')+(window.HOSTED?btn('signout','Sign out'):'')+'</div><label class="f">Restore from a backup<input type="file" id="restore" accept=".json,application/json"></label>'+(Store.demo?'':'<div>'+btn('demo','Preview with sample data','sm')+'<p class="muted">Sample data is never saved.</p></div>')+'</div></div>'+
- '<div class="card"><h2>Categories</h2><p class="muted">“Productive” categories count toward productive and working hours.</p><div class="scroll"><table><tr><th>Colour</th><th>Name</th><th>Productive</th><th></th></tr>'+S.meta.categories.map(c=>'<tr><td><input type="color" data-chg="cat" data-id="'+c.id+'" data-f="color" value="'+safeColor(c.color)+'" aria-label="Colour"></td><td><input data-chg="cat" data-id="'+c.id+'" data-f="name" value="'+esc(c.name)+'" maxlength="60" aria-label="Category name" style="width:100%;min-width:140px"></td><td><input type="checkbox" data-chg="cat" data-id="'+c.id+'" data-f="productive"'+(c.productive?' checked':'')+' aria-label="Productive"></td><td>'+(DEF_CATS.some(d=>d[0]===c.id)?'<small class="muted">Default</small>':btn('catdel','Delete','sm danger',c.id))+'</td></tr>').join('')+'</table></div>'+
+ '<div class="card"><h2>Categories</h2><p class="muted">“Productive” categories count toward productive and working hours. You can delete any category except “Other”, which is the fallback.</p><div>'+S.meta.categories.map(c=>'<div class="catrow"><input type="color" data-chg="cat" data-id="'+c.id+'" data-f="color" value="'+safeColor(c.color)+'" aria-label="Colour of '+esc(c.name)+'"><input class="catname" data-chg="cat" data-id="'+c.id+'" data-f="name" value="'+esc(c.name)+'" maxlength="60" aria-label="Category name"><label class="row"><input type="checkbox" data-chg="cat" data-id="'+c.id+'" data-f="productive"'+(c.productive?' checked':'')+'>Productive</label>'+(c.id==='other'?'<small class="muted catend">Required</small>':btn('catdel','Delete','sm danger catend',c.id))+'</div>').join('')+'</div>'+
+ (missingDefaults().length?'<div style="margin-top:10px">'+btn('catrestore','Restore deleted default categories ('+missingDefaults().length+')','sm')+'</div>':'')+
  '<form class="row" data-form="cat" style="margin-top:10px"><input id="cname" class="grow" required maxlength="60" placeholder="New category name" aria-label="New category name"><input type="color" id="ccolor" value="#3d7ea6" aria-label="Colour"><label class="row"><input type="checkbox" id="cprod" checked>Productive</label><button class="primary">Create category</button></form></div></div>';
 };
+
+/* defaults that were deleted and whose name has not been reused */
+const missingDefaults=()=>DEF_CATS.filter(d=>!S.meta.categories.some(c=>c.id===d[0]||c.name.toLowerCase()===d[1].toLowerCase()));
+function categoryDelete(id){
+ const c=S.meta.categories.find(x=>x.id===id);if(!c||id==='other')return;
+ const used=allActs().filter(a=>a.cat===id);
+ openModal('<h2>Delete category</h2><p style="overflow-wrap:anywhere">Delete <b>'+esc(c.name)+'</b>?</p>'+
+  (used.length?'<label class="f">Move its '+used.length+' activit'+(used.length===1?'y':'ies')+' to<select id="catmove">'+S.meta.categories.filter(x=>x.id!==id).map(x=>opt(x.id,x.name,'other')).join('')+'</select></label><p class="muted">Past records and reports will show the new category. Productive hours can change if the two categories are set differently.</p>':'<p class="muted">No activities use this category.</p>')+
+  '<div class="row" style="justify-content:flex-end">'+btn('close','Cancel')+'<button type="button" class="primary" id="yes">Delete category</button></div>');
+ $('#yes').onclick=()=>{
+  const to=used.length?$('#catmove').value:'other',keys=new Set(['meta']);
+  allActs().filter(a=>a.cat===id).forEach(a=>{a.cat=to;keys.add('d-'+a.date)});
+  S.meta.categories=S.meta.categories.filter(x=>x.id!==id);
+  if(UI.fcat===id)UI.fcat='';
+  save(...keys);closeModal();render();toast('Category deleted');
+ };
+}
 
 /* ---------- rendering ---------- */
 const hostTheme=document.documentElement.getAttribute('data-theme');
@@ -699,7 +717,8 @@ const A={
  habitedit:id=>habitEditor(S.meta.habits.find(h=>h.id===id)),
  habitstop:id=>{S.meta.habits.find(h=>h.id===id).end=today();save('meta');closeModal();render();toast('Stopped. Past records are kept.')},
  habitresume:id=>{S.meta.habits.find(h=>h.id===id).end=null;save('meta');closeModal();render()},
- catdel:id=>confirmBox('Delete this category? Its activities will move to “Other”.','Delete category',()=>{const keys=['meta'];allActs().filter(a=>a.cat===id).forEach(a=>{a.cat='other';keys.push('d-'+a.date)});S.meta.categories=S.meta.categories.filter(c=>c.id!==id);save(...new Set(keys));render()}),
+ catdel:id=>categoryDelete(id),
+ catrestore:()=>{const add=missingDefaults();add.forEach(d=>S.meta.categories.splice(S.meta.categories.length-1,0,{id:d[0],name:d[1],color:d[2],productive:!!d[3]}));save('meta');render();toast(add.length+' categor'+(add.length===1?'y':'ies')+' restored')},
  csv:()=>{const d=periodDays();saveFile('activities_'+d[0]+'_to_'+d[d.length-1]+'.csv',toCSV(activityRows(d.flatMap(x=>acts(x)).sort(byTime))))},
  xlsx:()=>{const d=periodDays();saveFile('report_'+d[0]+'_to_'+d[d.length-1]+'.xlsx',makeXLSX(reportSheets(d)))},
  allxlsx:()=>saveFile('activity_history_'+today()+'.xlsx',makeXLSX(reportSheets(allDates()))),
